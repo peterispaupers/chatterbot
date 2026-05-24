@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chat UI</title>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"> 
+</head>
+
+<body>
+
+<div class="app">
+
+    <div class="sidebar" id="sidebar">
+        <div class="top-buttons">
+            <button class="new-chat-btn" onclick="newChat()">+ New</button>
+            <button class="toggle-btn" onclick="toggleSidebar()">☰</button>
+        </div>
+
+        <div class="history-box" id="historyBox"></div>
+    </div>
+
+    <div class="chat-area">
+        <div class="messages" id="messages"></div>
+
+        <div class="input-bar">
+            <div class="menu">
+                <div></div>
+                <div></div>
+                <div></div>
+            </div>
+
+            <input id="textInput" class="textInput" type="text" placeholder="Type here">
+            <button onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+
+</div>
+
+<script>
+let chats = JSON.parse(localStorage.getItem("chats")) || [];
+let currentChatId = null;
+let lastSender = null;
+
+function saveChats() {
+    localStorage.setItem("chats", JSON.stringify(chats));
+}
+
+function newChat() {
+    let chat = {
+        id: Date.now(),
+        title: "Jauna sarakste",
+        messages: [
+            {
+                text: "Sveiks! Sāc jaunu saraksti.",
+                sender: "bot"
+            }
+        ]
+    };
+
+    chats.unshift(chat);
+    currentChatId = chat.id;
+    saveChats();
+    renderHistory();
+    renderMessages();
+}
+
+function getCurrentChat() {
+    return chats.find(chat => chat.id === currentChatId);
+}
+
+function renderHistory() {
+    let historyBox = document.getElementById("historyBox");
+    historyBox.innerHTML = "";
+
+    chats.forEach(chat => {
+        let item = document.createElement("div");
+        item.className = "chat-item";
+
+        if (chat.id === currentChatId) {
+            item.classList.add("active");
+        }
+
+        item.textContent = chat.title;
+
+        item.onclick = function() {
+            currentChatId = chat.id;
+            renderHistory();
+            renderMessages();
+        };
+
+        historyBox.appendChild(item);
+    });
+}
+
+function renderMessages() {
+    let messagesBox = document.getElementById("messages");
+    messagesBox.innerHTML = "";
+    lastSender = null;
+
+    let chat = getCurrentChat();
+    if (!chat) return;
+
+    chat.messages.forEach(msg => {
+        addMessageToScreen(msg.text, msg.sender, false);
+    });
+
+    messagesBox.scrollTop = messagesBox.scrollHeight;
+}
+
+function addMessageToScreen(text, sender, shouldSave = true) {
+    let messages = document.getElementById("messages");
+
+    let row = document.createElement("div");
+    row.className = "row " + (sender === "user" ? "user-row" : "");
+
+    let showAvatar = sender !== lastSender;
+
+    row.innerHTML = `
+        <div class="avatar ${showAvatar ? "" : "hidden-avatar"}">
+            ${sender === "user" ? "ME" : "BOT"}
+        </div>
+        <div class="message">${text}</div>
+    `;
+
+    messages.appendChild(row);
+    messages.scrollTop = messages.scrollHeight;
+
+    lastSender = sender;
+
+    if (shouldSave) {
+        let chat = getCurrentChat();
+
+        chat.messages.push({
+            text: text,
+            sender: sender
+        });
+
+        if (chat.title === "Jauna sarakste" && sender === "user") {
+            chat.title = text.slice(0, 20);
+        }
+
+        saveChats();
+        renderHistory();
+    }
+}
+
+function sendMessage() {
+    let input = document.getElementById("textInput");
+    let text = input.value.trim();
+
+    if (text === "") return;
+
+    if (currentChatId === null) {
+        newChat();
+    }
+
+    addMessageToScreen(text, "user");
+    input.value = "";
+
+    // ✅ LABOJUMS: izsauc Flask botu, nevis atbalso tekstu
+    fetch("/get-response", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text })
+    })
+    .then(res => res.json())
+    .then(data => {
+        addMessageToScreen(data.reply, "bot");
+    })
+    .catch(() => {
+        addMessageToScreen("Kļūda: nevarēja sazināties ar serveri.", "bot");
+    });
+}
+
+function toggleSidebar() {
+    document.getElementById("sidebar").classList.toggle("small");
+}
+
+document.getElementById("textInput").addEventListener("keydown", function(event) {
+    if (event.key === "Enter") {
+        sendMessage();
+    }
+});
+
+if (chats.length === 0) {
+    newChat();
+} else {
+    currentChatId = chats[0].id;
+    renderHistory();
+    renderMessages();
+}
+</script>
+
+</body>
+</html>
